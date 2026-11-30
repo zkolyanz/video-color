@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Video Color",
-  "version": "2.0.1",
+  "version": "1.0.0",
   "description": "Цвет и эффекты для видео на любом сайте: насыщенность, контраст, HDR-кривая, bloom, дизеринг, шарпен. Ничего не читает и никуда не отправляет.",
   "permissions": ["storage"],
   "icons": {
