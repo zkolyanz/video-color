@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>effects final check</title>
+<style>
+  body { margin: 0; background: #0a0a0c; color: #cfcfd6; font: 12px/1.4 monospace; }
+  h2 { margin: 0; padding: 5px 8px; font-size: 11.5px; color: #e6e6ec; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 640px 640px; gap: 8px; padding: 8px; }
+  canvas { display: block; width: 640px; height: 360px; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+(() => {
+  const W = 1280, H = 720, CW = 640, CH = 360;
+  // кроп: область с текстом, контурами и переходом в тёмную зону
+  const SX = 40, SY = 170;
+
+  const CURVE = '0.03 0.13 0.25 0.37 0.52 0.67 0.81 0.92 1';
+
+  function makeFrame() {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const steps = 16;
+    for (let y = 0; y < H; y++) {
+      const q = Math.round((y / H) * steps) / steps;
+      ctx.fillStyle = 'rgb(' + Math.round(18 + 96 * q) + ',' + Math.round(42 + 94 * q) + ',' + Math.round(96 + 96 * q) + ')';
+      ctx.fillRect(0, y, W, 1);
+    }
+    for (let y = 420; y < H; y++) {
+      const q = Math.round(((y - 420) / (H - 420)) * 7) / 7;
+      const v = Math.round(8 + 46 * q);
+      ctx.fillStyle = 'rgb(' + v + ',' + Math.round(v * 0.92) + ',' + Math.round(v * 0.86) + ')';
+      ctx.fillRect(0, y, W, 1);
+    }
+    ctx.fillStyle = '#f4f4f4';
+    ctx.fillRect(80, 200, 520, 6);
+    ctx.fillRect(80, 240, 380, 6);
+    ctx.fillRect(80, 280, 460, 6);
+    ctx.font = 'bold 22px sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('Текстовый слой 1080p', 80, 350);
+    ctx.font = '13px sans-serif';
+    ctx.fillStyle = '#d8d8d8';
+    ctx.fillText('Мелкий текст — проверка резкости и грязи', 80, 385);
+    ctx.fillStyle = '#c8321e'; ctx.fillRect(760, 180, 180, 180);
+    ctx.fillStyle = '#1e8ec8'; ctx.fillRect(960, 180, 180, 180);
+    return c;
+  }
+
+  const defs = [];
+  const add = (id, inner) =>
+    defs.push('<filter id="' + id + '" color-interpolation-filters="sRGB">' + inner + '</filter>');
+
+  const curve = (inp, out) =>
+    '<feComponentTransfer in="' + inp + '" result="' + out + '">' +
+      '<feFuncR type="table" tableValues="' + CURVE + '"/>' +
+      '<feFuncG type="table" tableValues="' + CURVE + '"/>' +
+      '<feFuncB type="table" tableValues="' + CURVE + '"/>' +
+    '</feComponentTransfer>';
+
+  const sharpen = (inp, out, amt) =>
+    '<feGaussianBlur in="' + inp + '" stdDeviation="1.3" result="' + out + '_b"/>' +
+    '<feComposite in="' + inp + '" in2="' + out + '_b" operator="arithmetic" k2="' + (1 + amt) +
+    '" k3="' + (-amt) + '" k4="0" result="' + out + '"/>';
+
+  const ditherAdd = (inp, out, amp) =>
+    '<feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="7" result="' + out + '_n"/>' +
+    '<feColorMatrix in="' + out + '_n" type="saturate" values="0" result="' + out + '_g"/>' +
+    '<feComposite in="' + inp + '" in2="' + out + '_g" operator="arithmetic" k1="0" k2="1" k3="' +
+      amp + '" k4="' + (-amp / 2).toFixed(4) + '" result="' + out + '"/>';
+
+  const build = (id, strength, filmic, sharp, deb) => {
+    let parts = [];
+    let input = 'SourceGraphic';
+    if (filmic) { parts.push(curve(input, 'a')); input = 'a'; }
+    if (sharp) { parts.push(sharpen(input, 'b', 0.3 * strength)); input = 'b'; }
+    if (deb) { parts.push(ditherAdd(input, 'c', +(0.015 * strength).toFixed(4))); input = 'c'; }
+    add(id, parts.join(''));
+  };
+
+  add('w0', '');
+  build('w1', 1, true, false, false);
+  build('w2', 1, true, true, false);
+  build('w3', 1, true, true, true);   // худший случай: всё на максимум
+  build('w4', 0.7, true, true, true); // дефолт 70%
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+  svg.style.cssText = 'position:absolute;left:-9999px';
+  svg.innerHTML = '<defs>' + defs.join('') + '</defs>';
+  document.body.appendChild(svg);
+
+  const VARIANTS = [
+    ['1. без фильтра', 'none'],
+    ['2. кривая', 'url(#w1)'],
+    ['3. кривая + шарпен', 'url(#w2)'],
+    ['4. всё, сила 100% (худший случай)', 'url(#w3)'],
+    ['5. всё, сила 70% (как по умолчанию)', 'url(#w4)']
+  ];
+
+  const img = new Image();
+  img.onload = () => {
+    const grid = document.getElementById('grid');
+    for (const [label, filter] of VARIANTS) {
+      const tile = document.createElement('div');
+      const h2 = document.createElement('h2');
+      h2.textContent = label;
+      const work = document.createElement('canvas');
+      work.width = W; work.height = H;
+      const wctx = work.getContext('2d');
+      wctx.filter = filter;
+      wctx.drawImage(img, 0, 0);
+
+      const view = document.createElement('canvas');
+      view.width = CW; view.height = CH;
+      view.getContext('2d').drawImage(work, SX, SY, CW, CH, 0, 0, CW, CH);
+
+      tile.appendChild(view);
+      tile.appendChild(h2);
+      grid.appendChild(tile);
+    }
+    window.__done = true;
+  };
+  img.src = makeFrame().toDataURL();
+})();
+</script>
+</body>
+</html>

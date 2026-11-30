@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>integration test</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 13px monospace; padding: 12px; }
+  #host { width: 320px; height: 180px; display: block; }
+  #log { white-space: pre-wrap; margin-top: 12px; color: #9fd; }
+</style>
+</head>
+<body>
+<div id="host"></div>
+<pre id="log">запуск…</pre>
+
+<script>
+  // ---------- шим chrome API до загрузки content.js ----------
+  const store = {
+    enabled: true, saturate: 1.2, contrast: 1.08, brightness: 1.02,
+    fxCurve: 'off', fxBloom: false, fxDeband: false, fxSharpen: false, fxStrength: 0.7, disabled: {}
+  };
+  const listeners = [];
+
+  window.chrome = {
+    storage: {
+      sync: {
+        get(fallback, cb) { setTimeout(() => cb({ ...fallback, ...store }), 0); },
+        set(values) {
+          Object.assign(store, values);
+          const changes = {};
+          for (const k of Object.keys(values)) changes[k] = { newValue: values[k] };
+          setTimeout(() => listeners.forEach((fn) => fn(changes, 'sync')), 0);
+        }
+      },
+      onChanged: { addListener(fn) { listeners.push(fn); } }
+    }
+  };
+
+  // ---------- настоящий <video> внутри shadow DOM ----------
+  const host = document.getElementById('host');
+  const root = host.attachShadow({ mode: 'open' });
+
+  const src = document.createElement('canvas');
+  src.width = 320; src.height = 180;
+  const sx = src.getContext('2d');
+
+  setInterval(() => {
+    const t = Date.now() / 300;
+    sx.fillStyle = 'rgb(' + (128 + 100 * Math.sin(t)) + ',80,' + (128 + 100 * Math.cos(t)) + ')';
+    sx.fillRect(0, 0, 320, 180);
+    sx.fillStyle = '#fff';
+    sx.fillRect(20, 20, 120, 12);
+  }, 100);
+
+  const video = document.createElement('video');
+  video.muted = true;
+  video.playsInline = true;
+  video.style.cssText = 'width:320px;height:180px;display:block';
+  video.srcObject = src.captureStream(15);
+  video.play().catch(() => {});
+  root.appendChild(video);
+
+  // ---------- сам скрипт ----------
+  const script = document.createElement('script');
+  script.src = '../content.js?v=' + Date.now();
+  script.onload = () => {
+    // стартовое состояние (эффекты выключены): должен появиться только style
+    setTimeout(() => {
+      const style1 = root.querySelector('#__vk_color_style__');
+      const svg1 = root.querySelector('#__vk_color_svg__');
+
+      // включаем эффекты через storage — как будто пользователь покрутил попап
+      chrome.storage.sync.set({ fxCurve: 'hdr', fxBloom: true, fxSharpen: true, fxStrength: 0.8 });
+
+      setTimeout(() => {
+        const style2 = root.querySelector('#__vk_color_style__');
+        const svg2 = root.querySelector('#__vk_color_svg__');
+
+        const out = {
+          styleBeforeEffects: style1 ? style1.textContent.slice(0, 90) : null,
+          svgBeforeEffects: Boolean(svg1),
+          svgCountBefore: root.querySelectorAll('svg').length,
+          styleAfterEffects: style2 ? style2.textContent.slice(0, 120) : null,
+          svgAfterEffects: Boolean(svg2),
+          svgCountAfter: root.querySelectorAll('svg').length,
+          filterHasBloomBlur: svg2 ? /feGaussianBlur|feTurbulence|<filter/.test(svg2.innerHTML) : false,
+          svgLength: svg2 ? svg2.innerHTML.length : 0
+        };
+        document.getElementById('log').textContent = JSON.stringify(out, null, 2);
+
+        // проверка выключения на сайте — только если включён флаг
+        if (!window.__skipDisable) {
+          chrome.storage.sync.set({ disabled: { 'localhost': true, '': true } });
+        }
+        setTimeout(() => {
+          const style3 = root.querySelector('#__vk_color_style__');
+          out.disabledHere_removedStyle = !style3;
+          document.getElementById('log').textContent = JSON.stringify(out, null, 2);
+          window.__result = out;
+        }, 300);
+      }, 400);
+    }, 400);
+  };
+  document.body.appendChild(script);
+</script>
+</body>
+</html>

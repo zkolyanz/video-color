@@ -1,0 +1,139 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>shadow filter test</title>
+<style>
+  body { margin: 0; background: #000; font: 12px monospace; color: #888; }
+  .row { display: flex; gap: 12px; padding: 12px; }
+  .panel { width: 360px; }
+  .panel h3 { margin: 0 0 6px; font-size: 12px; color: #bbb; font-weight: 600; }
+  .box { width: 360px; height: 200px; background: #000; overflow: hidden; }
+  canvas { display: block; width: 360px; height: 200px; }
+</style>
+</head>
+<body>
+
+<div class="row">
+  <div class="panel">
+    <h3>A: shadow root + svg внутри + filter:url()</h3>
+    <div class="box" id="hostA"></div>
+  </div>
+  <div class="panel">
+    <h3>B: shadow root без фильтра</h3>
+    <div class="box" id="hostB"></div>
+  </div>
+  <div class="panel">
+    <h3>C: filter:url(#missing) — не должен исчезнуть</h3>
+    <div class="box" id="hostC"></div>
+  </div>
+</div>
+
+<script>
+  // Тестовая картинка с намеренным бандингом и ярким пятном.
+  function makeImage() {
+    const c = document.createElement('canvas');
+    c.width = 720;
+    c.height = 400;
+    const ctx = c.getContext('2d');
+
+    const levels = 12; // грубая квантизация — даёт полосы
+    for (let y = 0; y < c.height; y++) {
+      const t = y / c.height;
+      const v = Math.round((Math.round(t * levels) / levels) * 255);
+      ctx.fillStyle = 'rgb(' + v + ',' + Math.round(v * 0.9) + ',' + Math.min(255, Math.round(v * 1.15)) + ')';
+      ctx.fillRect(0, y, c.width, 1);
+    }
+
+    const g = ctx.createRadialGradient(560, 80, 2, 560, 80, 90);
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.arc(560, 80, 90, 0, Math.PI * 2);
+    ctx.fill();
+
+    return c.toDataURL();
+  }
+
+  const FALLBACK_IMG = makeImage();
+
+  const FILTER_INNER =
+    '<feComponentTransfer result="a">' +
+      '<feFuncR type="table" tableValues="0 0.03 0.09 0.2 0.4 0.63 0.82 0.94 1"/>' +
+      '<feFuncG type="table" tableValues="0 0.03 0.09 0.2 0.4 0.63 0.82 0.94 1"/>' +
+      '<feFuncB type="table" tableValues="0 0.03 0.09 0.2 0.4 0.63 0.82 0.94 1"/>' +
+    '</feComponentTransfer>' +
+    '<feGaussianBlur in="a" stdDeviation="1.1" result="blur"/>' +
+    '<feComposite in="a" in2="blur" operator="arithmetic" k1="0" k2="1.35" k3="-0.35" k4="0" result="b"/>' +
+    '<feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="7" result="n"/>' +
+    '<feColorMatrix in="n" type="saturate" values="0" result="g"/>' +
+    '<feComponentTransfer in="g" result="grain">' +
+      '<feFuncR type="linear" slope="0.042" intercept="0.479"/>' +
+      '<feFuncG type="linear" slope="0.042" intercept="0.479"/>' +
+      '<feFuncB type="linear" slope="0.042" intercept="0.479"/>' +
+    '</feComponentTransfer>' +
+    '<feBlend in="b" in2="grain" mode="overlay"/>';
+
+  const SVG_MARKUP =
+    '<svg xmlns="http://www.w3.org/2000/svg" width="0" height="0" style="position:absolute;left:-9999px">' +
+    '<filter id="vkcf" color-interpolation-filters="sRGB" x="-5%" y="-5%" width="110%" height="110%">' +
+    FILTER_INNER + '</filter></svg>';
+
+  function build(id, { withSvg, filterValue, css }) {
+    const host = document.getElementById(id);
+    const root = host.attachShadow({ mode: 'open' });
+
+    const img = document.createElement('img');
+    img.src = FALLBACK_IMG;
+    img.style.cssText = 'display:block;width:360px;height:200px';
+    root.appendChild(img);
+
+    if (filterValue) img.style.filter = filterValue;
+
+    if (css) {
+      const style = document.createElement('style');
+      style.textContent = css;
+      root.appendChild(style);
+    }
+
+    if (withSvg) {
+      const holder = document.createElement('div');
+      holder.innerHTML = SVG_MARKUP;
+      root.appendChild(holder.firstElementChild);
+    }
+
+    return { root, img };
+  }
+
+  // A: фильтр есть, svg в том же shadow root, применяем через CSS-правило video->img
+  build('hostA', {
+    withSvg: true,
+    css: 'img { filter: url(#vkcf) saturate(1.2) contrast(1.08) brightness(1.02) !important; }'
+  });
+
+  // B: контроль без фильтра
+  build('hostB', {});
+
+  // C: битая ссылка — проверяем, исчезнет ли элемент
+  build('hostC', { filterValue: 'url(#definitely-missing)' });
+
+  // Отчёт в заголовок, чтобы читать из eval
+  window.__report = () => {
+    const out = {};
+    for (const id of ['hostA', 'hostB', 'hostC']) {
+      const host = document.getElementById(id);
+      const img = host.shadowRoot.querySelector('img');
+      const rect = img.getBoundingClientRect();
+      out[id] = {
+        filter: getComputedStyle(img).filter,
+        w: Math.round(rect.width),
+        h: Math.round(rect.height),
+        complete: img.complete
+      };
+    }
+    return out;
+  };
+</script>
+</body>
+</html>

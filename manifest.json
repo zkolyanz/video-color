@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Video Color",
+  "version": "2.0.1",
+  "description": "Цвет и эффекты для видео на любом сайте: насыщенность, контраст, HDR-кривая, bloom, дизеринг, шарпен. Ничего не читает и никуда не отправляет.",
+  "permissions": ["storage"],
+  "icons": {
+    "16": "icons/icon16.png",
+    "32": "icons/icon32.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "Video Color",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "32": "icons/icon32.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["content.js"],
+      "run_at": "document_idle",
+      "all_frames": true
+    }
+  ]
+}

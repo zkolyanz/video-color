@@ -1,0 +1,17 @@
+# сборки и артефакты
+dist/
+*.zip
+*.crx
+*.pem
+
+# зависимости (если появятся)
+node_modules/
+
+# системный мусор
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# логи
+*.log
+npm-debug.log*

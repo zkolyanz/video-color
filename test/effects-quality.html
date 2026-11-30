@@ -1,0 +1,283 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>effects quality test</title>
+<style>
+  body { margin: 0; background: #111; color: #ddd; font: 12px monospace; }
+  .grid { display: grid; grid-template-columns: repeat(3, 420px); gap: 10px; padding: 10px; }
+  .cell canvas { display: block; width: 420px; height: 236px; image-rendering: pixelated; }
+  .cell div { color: #9a9aa2; padding: 2px 0 6px; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+(() => {
+  const W = 1280, H = 720;
+
+  // ---------- синтетический «сжатый» кадр ----------
+  function makeFrame() {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+
+    // небо: плавный градиент, намеренно квантованный в 14 ступеней (бандинг)
+    const steps = 14;
+    for (let y = 0; y < H * 0.55; y++) {
+      const t = y / (H * 0.55);
+      const q = Math.round(t * steps) / steps;
+      const r = Math.round(30 + 120 * q), g = Math.round(60 + 110 * q), b = Math.round(140 + 90 * q);
+      ctx.fillStyle = 'rgb(' + r + ',' + g + ',' + b + ')';
+      ctx.fillRect(0, y, W, 1);
+    }
+
+    // тёмный низ с плавным градиентом и малой квантовкой
+    for (let y = Math.floor(H * 0.55); y < H; y++) {
+      const t = (y - H * 0.55) / (H * 0.45);
+      const q = Math.round(t * 6) / 6;
+      const v = Math.round(10 + 70 * q);
+      ctx.fillStyle = 'rgb(' + v + ',' + Math.round(v * 0.95) + ',' + Math.round(v * 0.9) + ')';
+      ctx.fillRect(0, y, W, 1);
+    }
+
+    // контуры для оценки шарпена
+    ctx.fillStyle = '#f2f2f2';
+    ctx.fillRect(120, 430, 300, 10);
+    ctx.fillRect(120, 480, 220, 10);
+    ctx.fillRect(120, 530, 260, 10);
+    ctx.fillStyle = 'rgba(255,255,255,.85)';
+    ctx.fillRect(700, 400, 160, 160);
+    ctx.fillStyle = 'rgba(0,0,0,.85)';
+    ctx.fillRect(720, 420, 120, 120);
+
+    // имитация 4:2:0: хрому роняем в 2 раза и поднимаем обратно
+    const img = ctx.getImageData(0, 0, W, H);
+    const d = img.data;
+    const cw = W >> 1, ch = H >> 1;
+    const cb = new Float32Array(cw * ch), cr = new Float32Array(cw * ch);
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const Y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const Cb = -0.168736 * d[i] - 0.331264 * d[i + 1] + 0.5 * d[i + 2];
+        const Cr = 0.5 * d[i] - 0.418688 * d[i + 1] - 0.081312 * d[i + 2];
+        const j = (y >> 1) * cw + (x >> 1);
+        cb[j] += Cb / 4 * 4 / 4; // среднее по 2x2
+        cr[j] += Cr / 4 * 4 / 4;
+        cb[j] = cb[j]; cr[j] = cr[j];
+        d[i + 3] = 255;
+        // Y сохраняем в отдельный массив позже
+        void Y;
+      }
+    }
+
+    // пересобираем с усреднённой хромой
+    const cb2 = new Float32Array(cw * ch), cr2 = new Float32Array(cw * ch);
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const Cb = -0.168736 * d[i] - 0.331264 * d[i + 1] + 0.5 * d[i + 2];
+        const Cr = 0.5 * d[i] - 0.418688 * d[i + 1] - 0.081312 * d[i + 2];
+        const j = (y >> 1) * cw + (x >> 1);
+        cb2[j] += Cb / 4; cr2[j] += Cr / 4;
+      }
+    }
+
+    for (let y = 0; y < H; y++) {
+      for (let x = 0; x < W; x++) {
+        const i = (y * W + x) * 4;
+        const Y = 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+        const j = (y >> 1) * cw + (x >> 1);
+        const Cb = cb2[j], Cr = cr2[j];
+        const R = Y + 1.402 * Cr;
+        const G = Y - 0.344136 * Cb - 0.714136 * Cr;
+        const B = Y + 1.772 * Cb;
+        d[i] = Math.max(0, Math.min(255, Math.round(R)));
+        d[i + 1] = Math.max(0, Math.min(255, Math.round(G)));
+        d[i + 2] = Math.max(0, Math.min(255, Math.round(B)));
+      }
+    }
+
+    // блочная квантовка Y по 8x8 — имитация DCT-артефактов
+    for (let by = 0; by < H; by += 8) {
+      for (let bx = 0; bx < W; bx += 8) {
+        let sum = 0;
+        for (let y = by; y < Math.min(H, by + 8); y++) {
+          for (let x = bx; x < Math.min(W, bx + 8); x++) {
+            const i = (y * W + x) * 4;
+            sum += 0.299 * d[i] + 0.587 * d[i + 1] + 0.114 * d[i + 2];
+          }
+        }
+        const avg = sum / 64;
+        const q = Math.round(avg / 6) * 6; // огрубляем DC
+        const delta = q - avg;
+        for (let y = by; y < Math.min(H, by + 8); y++) {
+          for (let x = bx; x < Math.min(W, bx + 8); x++) {
+            const i = (y * W + x) * 4;
+            d[i] = Math.max(0, Math.min(255, d[i] + delta));
+            d[i + 1] = Math.max(0, Math.min(255, d[i + 1] + delta));
+            d[i + 2] = Math.max(0, Math.min(255, d[i + 2] + delta));
+          }
+        }
+      }
+    }
+
+    ctx.putImageData(img, 0, 0);
+    return c.toDataURL();
+  }
+
+  // ---------- генераторы фильтров ----------
+  const CURVE = '0.03 0.13 0.25 0.37 0.52 0.67 0.81 0.92 1';
+
+  const defs = [];
+  function addFilter(id, inner) {
+    defs.push('<filter id="' + id + '" color-interpolation-filters="sRGB" x="0" y="0" width="100%" height="100%">' + inner + '</filter>');
+  }
+
+  const curve = (inp, out) =>
+    '<feComponentTransfer in="' + inp + '" result="' + out + '">' +
+      '<feFuncR type="table" tableValues="' + CURVE + '"/>' +
+      '<feFuncG type="table" tableValues="' + CURVE + '"/>' +
+      '<feFuncB type="table" tableValues="' + CURVE + '"/>' +
+    '</feComponentTransfer>';
+
+  // шарпен по всем каналам (текущая версия)
+  const sharpenAll = (inp, out, amt) =>
+    '<feGaussianBlur in="' + inp + '" stdDeviation="1.1" result="' + out + '_b"/>' +
+    '<feComposite in="' + inp + '" in2="' + out + '_b" operator="arithmetic" k2="' + (1 + amt) +
+    '" k3="' + (-amt) + '" k4="0" result="' + out + '"/>';
+
+  // шарпен только по яркости: цвет не усиливаем
+  const sharpenLuma = (inp, out, amt) =>
+    '<feColorMatrix in="' + inp + '" type="matrix" values="' +
+      '0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 1 0" result="' + out + '_Y"/>' +
+    '<feGaussianBlur in="' + out + '_Y" stdDeviation="1.1" result="' + out + '_Yb"/>' +
+    '<feComposite in="' + out + '_Y" in2="' + out + '_Yb" operator="arithmetic" k2="' + (1 + amt) +
+    '" k3="' + (-amt) + '" k4="0" result="' + out + '_Ys"/>' +
+    '<feComposite in="' + inp + '" in2="' + out + '_Y" operator="arithmetic" k2="1" k3="-1" k4="0" result="' + out + '_C"/>' +
+    '<feColorMatrix in="' + out + '_C" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result="' + out + '_C2"/>' +
+    '<feColorMatrix in="' + out + '_Ys" type="matrix" values="1 0 0 0 0 0 1 0 0 0 0 0 1 0 0 0 0 0 0 1" result="' + out + '_Ys2"/>' +
+    '<feComposite in="' + out + '_Ys2" in2="' + out + '_C2" operator="arithmetic" k2="1" k3="1" k4="0" result="' + out + '"/>';
+
+  const dither = (inp, out, amp) =>
+    '<feTurbulence type="fractalNoise" baseFrequency="1.1" numOctaves="1" seed="7" result="' + out + '_n"/>' +
+    '<feColorMatrix in="' + out + '_n" type="saturate" values="0" result="' + out + '_g"/>' +
+    '<feComponentTransfer in="' + out + '_g" result="' + out + '_gr">' +
+      '<feFuncR type="linear" slope="' + amp + '" intercept="' + (0.5 - amp / 2).toFixed(4) + '"/>' +
+      '<feFuncG type="linear" slope="' + amp + '" intercept="' + (0.5 - amp / 2).toFixed(4) + '"/>' +
+      '<feFuncB type="linear" slope="' + amp + '" intercept="' + (0.5 - amp / 2).toFixed(4) + '"/>' +
+    '</feComponentTransfer>' +
+    '<feBlend in="' + inp + '" in2="' + out + '_gr" mode="soft-light" result="' + out + '"/>';
+
+  // варианты
+  addFilter('f_curve', curve('SourceGraphic', 'a'));
+  addFilter('f_all_current', curve('SourceGraphic', 'a') + sharpenAll('a', 'b', 0.5) + dither('b', 'c', 0.06));
+  addFilter('f_all_soft', curve('SourceGraphic', 'a') + sharpenAll('a', 'b', 0.3) + dither('b', 'c', 0.025));
+  addFilter('f_luma', curve('SourceGraphic', 'a') + sharpenLuma('a', 'b', 0.5) + dither('b', 'c', 0.06));
+  addFilter('f_luma_soft', curve('SourceGraphic', 'a') + sharpenLuma('a', 'b', 0.35) + dither('b', 'c', 0.025));
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+  svg.style.cssText = 'position:absolute;left:-9999px';
+  svg.innerHTML = '<defs>' + defs.join('') + '</defs>';
+  document.body.appendChild(svg);
+
+  // ---------- метрики ----------
+  function metrics(data, w, h) {
+    // блочность: средний перепад на границах 8px против остальных
+    let edgeSum = 0, edgeN = 0, innerSum = 0, innerN = 0;
+    for (let y = 1; y < h - 1; y++) {
+      for (let x = 1; x < w - 1; x++) {
+        const i = (y * w + x) * 4;
+        const l = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+        const j = (y * w + x + 1) * 4;
+        const lr = 0.299 * data[j] + 0.587 * data[j + 1] + 0.114 * data[j + 2];
+        const diff = Math.abs(lr - l);
+        if ((x + 1) % 8 === 0) { edgeSum += diff; edgeN++; } else { innerSum += diff; innerN++; }
+      }
+    }
+    const blockiness = (edgeSum / edgeN) / (innerSum / innerN);
+
+    // шум хромы: средний перепад Cb/Cr между соседями
+    let chroma = 0, cn = 0;
+    for (let y = 1; y < h - 1; y += 2) {
+      for (let x = 1; x < w - 1; x += 2) {
+        const i = (y * w + x) * 4, j = (y * w + x + 1) * 4;
+        const cb1 = -0.168736 * data[i] - 0.331264 * data[i + 1] + 0.5 * data[i + 2];
+        const cb2 = -0.168736 * data[j] - 0.331264 * data[j + 1] + 0.5 * data[j + 2];
+        const cr1 = 0.5 * data[i] - 0.418688 * data[i + 1] - 0.081312 * data[i + 2];
+        const cr2 = 0.5 * data[j] - 0.418688 * data[j + 1] - 0.081312 * data[j + 2];
+        chroma += Math.abs(cb2 - cb1) + Math.abs(cr2 - cr1);
+        cn++;
+      }
+    }
+
+    // блочность в гладкой области неба (y=40..170)
+    let skyEdge = 0, skyInner = 0, sn = 0;
+    for (let y = 40; y < 170; y++) {
+      for (let x = 100; x < 400; x++) {
+        const i = (y * w + x) * 4, j = (y * w + x + 1) * 4;
+        const d1 = Math.abs(data[j] - data[i]);
+        if ((x + 1) % 8 === 0) skyEdge += d1; else skyInner += d1;
+        sn++;
+      }
+    }
+
+    return {
+      blockiness: +blockiness.toFixed(3),
+      chromaNoise: +(chroma / cn).toFixed(2),
+      skyBlockContrast: +((skyEdge + 0.001) / (skyInner + 0.001)).toFixed(3)
+    };
+  }
+
+  // ---------- рендер ----------
+  const img = new Image();
+  img.src = makeFrame();
+
+  const VARIANTS = [
+    ['без фильтра', 'none'],
+    ['только кривая', 'url(#f_curve)'],
+    ['кривая+дизеринг(0.06)+шарпен 0.5 по RGB — ТЕКУЩАЯ', 'url(#f_all_current)'],
+    ['то же, но мягче: дизер 0.025, шарпен 0.3', 'url(#f_all_soft)'],
+    ['дизеринг 0.06 + шарпен 0.5 ТОЛЬКО по яркости', 'url(#f_luma)'],
+    ['дизер 0.025 + шарпен 0.35 только по яркости — КАНДИДАТ', 'url(#f_luma_soft)']
+  ];
+
+  img.onload = () => {
+    const grid = document.getElementById('grid');
+    const results = [];
+
+    for (const [label, filter] of VARIANTS) {
+      const cell = document.createElement('div');
+      cell.className = 'cell';
+      const view = document.createElement('canvas');
+      view.width = 420; view.height = 236;
+      const caption = document.createElement('div');
+      caption.textContent = label;
+      cell.appendChild(view);
+      cell.appendChild(caption);
+      grid.appendChild(cell);
+
+      const work = document.createElement('canvas');
+      work.width = W; work.height = H;
+      const wctx = work.getContext('2d');
+      wctx.filter = filter;
+      wctx.drawImage(img, 0, 0);
+
+      const m = metrics(wctx.getImageData(0, 0, W, H).data, W, H);
+      results.push({ label, ...m });
+
+      const vctx = view.getContext('2d');
+      vctx.imageSmoothingEnabled = true;
+      vctx.drawImage(work, 0, 0, 420, 236);
+      caption.textContent = label + '  ·  блок=' + m.blockiness + '  хрома=' + m.chromaNoise;
+    }
+
+    window.__results = results;
+  };
+})();
+</script>
+</body>
+</html>

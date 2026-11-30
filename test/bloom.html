@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>bloom test</title>
+<style>
+  body { margin: 0; background: #0a0a0c; color: #cfcfd6; font: 12px/1.4 monospace; }
+  h2 { margin: 0; padding: 5px 8px; font-size: 11.5px; color: #e6e6ec; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 640px 640px; gap: 8px; padding: 8px; }
+  canvas { display: block; width: 640px; height: 360px; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+(() => {
+  const W = 1280, H = 720, CW = 640, CH = 360;
+
+  function makeFrame() {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+
+    // тёмный фон
+    const bg = ctx.createLinearGradient(0, 0, 0, H);
+    bg.addColorStop(0, '#0a1018');
+    bg.addColorStop(0.6, '#0d1520');
+    bg.addColorStop(1, '#060a0f');
+    ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, W, H);
+
+    // «огонь» — яркое пятно
+    const fire = ctx.createRadialGradient(880, 470, 10, 880, 470, 260);
+    fire.addColorStop(0, 'rgba(255,245,220,1)');
+    fire.addColorStop(0.25, 'rgba(255,180,80,.95)');
+    fire.addColorStop(0.6, 'rgba(255,90,30,.45)');
+    fire.addColorStop(1, 'rgba(255,60,20,0)');
+    ctx.fillStyle = fire;
+    ctx.beginPath(); ctx.arc(880, 470, 260, 0, Math.PI * 2); ctx.fill();
+
+    // маленькие яркие блики
+    for (const [x, y, r] of [[320, 250, 26], [420, 300, 14], [250, 330, 10]]) {
+      const g = ctx.createRadialGradient(x, y, 0, x, y, r);
+      g.addColorStop(0, 'rgba(220,240,255,1)');
+      g.addColorStop(1, 'rgba(140,190,255,0)');
+      ctx.fillStyle = g;
+      ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+    }
+
+    // текстовый слой — проверка ореолов
+    ctx.font = 'bold 26px sans-serif';
+    ctx.fillStyle = '#ffffff';
+    ctx.fillText('Свечение и ореолы', 90, 130);
+    ctx.font = '14px sans-serif';
+    ctx.fillStyle = '#c8d4e0';
+    ctx.fillText('Мелкий текст для проверки гало', 90, 162);
+
+    // тёмный объект рядом со светлым — проверка, не заливает ли тени
+    ctx.fillStyle = '#05070a';
+    ctx.fillRect(640, 120, 220, 180);
+    return c;
+  }
+
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+  function hdrTable(strength) {
+    const n = 9, out = [];
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1);
+      const sym = x < 0.5
+        ? 0.5 * Math.pow(x / 0.5, 1 + 0.18 * strength)
+        : 1 - 0.5 * Math.pow((1 - x) / 0.5, 1 - 0.10 * strength);
+      const t = clamp01((sym - 0.85) / 0.15);
+      const shoulder = 0.03 * strength * Math.sin(Math.PI * t);
+      out.push(clamp01(sym - shoulder).toFixed(4));
+    }
+    return out.join(' ');
+  }
+
+  const MASK = '0 0 0 0.05 0.2 0.5 0.85 1';
+
+  const bloom = (inp, out, k) =>
+    '<feColorMatrix in="' + inp + '" type="matrix" values="' +
+      '0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0.299 0.587 0.114 0 0 0 0 0 0 1" result="' + out + '_l"/>' +
+    '<feComponentTransfer in="' + out + '_l" result="' + out + '_m">' +
+      '<feFuncR type="table" tableValues="' + MASK + '"/>' +
+      '<feFuncG type="table" tableValues="' + MASK + '"/>' +
+      '<feFuncB type="table" tableValues="' + MASK + '"/>' +
+    '</feComponentTransfer>' +
+    '<feComposite in="' + inp + '" in2="' + out + '_m" operator="arithmetic" k1="1" k2="0" k3="0" k4="0" result="' + out + '_c"/>' +
+    '<feGaussianBlur in="' + out + '_c" stdDeviation="14" result="' + out + '_b"/>' +
+    '<feComposite in="' + inp + '" in2="' + out + '_b" operator="arithmetic" k1="0" k2="1" k3="' + k + '" k4="0" result="' + out + '"/>';
+
+  const curve = (inp, out) =>
+    '<feComponentTransfer in="' + inp + '" result="' + out + '">' +
+      '<feFuncR type="table" tableValues="' + hdrTable(0.85) + '"/>' +
+      '<feFuncG type="table" tableValues="' + hdrTable(0.85) + '"/>' +
+      '<feFuncB type="table" tableValues="' + hdrTable(0.85) + '"/>' +
+    '</feComponentTransfer>';
+
+  const defs = [];
+  const add = (id, inner) => defs.push('<filter id="' + id + '" color-interpolation-filters="sRGB">' + inner + '</filter>');
+
+  add('b0', '');
+  add('bc', curve('SourceGraphic', 'a'));
+  add('b1', curve('SourceGraphic', 'a') + bloom('a', 'b', 0.28));
+  add('b2', curve('SourceGraphic', 'a') + bloom('a', 'b', 0.47));
+  add('b3', curve('SourceGraphic', 'a') + bloom('a', 'b', 0.70));
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+  svg.style.cssText = 'position:absolute;left:-9999px';
+  svg.innerHTML = '<defs>' + defs.join('') + '</defs>';
+  document.body.appendChild(svg);
+
+  const VARIANTS = [
+    ['1. без фильтра', 'none'],
+    ['2. HDR-кривая, без bloom', 'url(#bc)'],
+    ['3. HDR + bloom 50 % силы (0.28)', 'url(#b1)'],
+    ['4. HDR + bloom 85 % силы (0.47)', 'url(#b2)'],
+    ['5. HDR + bloom на максимум (0.70)', 'url(#b3)']
+  ];
+
+  const img = new Image();
+  img.onload = () => {
+    const grid = document.getElementById('grid');
+    for (const [label, filter] of VARIANTS) {
+      const tile = document.createElement('div');
+      const h2 = document.createElement('h2');
+      h2.textContent = label;
+      const work = document.createElement('canvas');
+      work.width = W; work.height = H;
+      const wctx = work.getContext('2d');
+      wctx.filter = filter;
+      wctx.drawImage(img, 0, 0);
+      const view = document.createElement('canvas');
+      view.width = CW; view.height = CH;
+      view.getContext('2d').drawImage(work, 0, 0, CW, CH);
+      tile.appendChild(view);
+      tile.appendChild(h2);
+      grid.appendChild(tile);
+    }
+    window.__done = true;
+  };
+  img.src = makeFrame().toDataURL();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,305 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>Video Color</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0e0e10;
+    --card: #17171a;
+    --line: #26262b;
+    --text: #f0f0f2;
+    --muted: #8b8b93;
+    --accent: #0a84ff;
+  }
+
+  * { box-sizing: border-box; }
+
+  body {
+    margin: 0;
+    width: 292px;
+    background: var(--bg);
+    color: var(--text);
+    font: 13px/1.45 -apple-system, "Segoe UI", Roboto, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 14px 6px;
+  }
+
+  .logo {
+    width: 26px;
+    height: 26px;
+    border-radius: 8px;
+    background: linear-gradient(135deg, #0a84ff, #7b5cff);
+    display: grid;
+    place-items: center;
+    font-weight: 800;
+    font-size: 13px;
+    color: #fff;
+    box-shadow: 0 4px 14px rgba(10, 132, 255, .35);
+    flex: none;
+  }
+
+  .titles { flex: 1; min-width: 0; }
+  .titles b { display: block; font-size: 13px; font-weight: 650; letter-spacing: .1px; }
+  .titles small { display: block; color: var(--muted); font-size: 11px; }
+
+  .switch { position: relative; width: 36px; height: 21px; flex: none; }
+  .switch input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; z-index: 2; }
+  .switch i {
+    position: absolute; inset: 0; border-radius: 999px; background: #2c2c31;
+    transition: background 180ms ease;
+  }
+  .switch i::after {
+    content: ""; position: absolute; top: 3px; left: 3px; width: 15px; height: 15px;
+    border-radius: 50%; background: #fff; transition: transform 180ms cubic-bezier(.3, .7, .4, 1);
+  }
+  .switch input:checked + i { background: var(--accent); }
+  .switch input:checked + i::after { transform: translateX(15px); }
+
+  .switch.small { width: 30px; height: 18px; }
+  .switch.small i::after { width: 12px; height: 12px; top: 3px; left: 3px; }
+  .switch.small input:checked + i::after { transform: translateX(12px); }
+
+  section { padding: 0 14px 8px; }
+
+  .label {
+    color: var(--muted);
+    font-size: 10.5px;
+    text-transform: uppercase;
+    letter-spacing: .8px;
+    margin: 2px 0 6px;
+  }
+
+  .presets { display: flex; gap: 5px; }
+
+  .site-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 1px 0 6px;
+    color: #8b8b93;
+    font-size: 11.5px;
+  }
+  .site-row b { color: #d8d8de; font-weight: 600; }
+
+  .chip {
+    flex: 1;
+    border: 1px solid var(--line);
+    background: var(--card);
+    color: #cbcbd1;
+    border-radius: 999px;
+    padding: 5px 4px;
+    font: inherit;
+    font-size: 11.5px;
+    text-align: center;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 150ms ease, border-color 150ms ease, color 150ms ease;
+  }
+  .chip:hover { background: #1f1f24; color: #fff; }
+  .chip.active {
+    background: rgba(10, 132, 255, .16);
+    border-color: rgba(10, 132, 255, .55);
+    color: #fff;
+  }
+
+  .row { margin-top: 11px; }
+  .row:first-child { margin-top: 0; }
+
+  .row .top {
+    display: flex;
+    justify-content: space-between;
+    align-items: baseline;
+    margin-bottom: 7px;
+  }
+  .row .name { color: #b9b9c0; font-size: 12px; }
+  .row .val { color: #fff; font-size: 12px; font-variant-numeric: tabular-nums; }
+
+  input[type=range] {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 100%;
+    height: 4px;
+    border-radius: 2px;
+    outline: none;
+    background: linear-gradient(to right, var(--accent) var(--fill, 50%), #2b2b31 var(--fill, 50%));
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 50%;
+    background: #fff;
+    border: 0;
+    cursor: pointer;
+    box-shadow: 0 0 0 4px rgba(10, 132, 255, .16), 0 1px 4px rgba(0, 0, 0, .6);
+    transition: box-shadow 150ms ease;
+  }
+  input[type=range]:active::-webkit-slider-thumb {
+    box-shadow: 0 0 0 6px rgba(10, 132, 255, .22), 0 1px 4px rgba(0, 0, 0, .6);
+  }
+
+  .fx-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 3px 0;
+    color: #c4c4ca;
+    font-size: 12px;
+  }
+  .fx-row span small { color: #6f6f78; font-size: 10.5px; margin-left: 6px; }
+
+  .seg {
+    display: flex;
+    gap: 2px;
+    background: #1b1b20;
+    border: 1px solid var(--line);
+    border-radius: 8px;
+    padding: 2px;
+  }
+  .seg button {
+    border: 0;
+    background: transparent;
+    color: #9a9aa2;
+    font: inherit;
+    font-size: 11px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    cursor: pointer;
+    transition: background 140ms ease, color 140ms ease;
+  }
+  .seg button:hover { color: #fff; }
+  .seg button.active { background: #2c2c34; color: #fff; }
+
+  footer {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    padding: 10px 14px 10px;
+    border-top: 1px solid var(--line);
+  }
+
+  button.ghost {
+    flex: 1;
+    background: var(--card);
+    color: #d6d6da;
+    border: 1px solid var(--line);
+    border-radius: 9px;
+    padding: 8px;
+    font: inherit;
+    font-size: 12px;
+    cursor: pointer;
+    transition: background 150ms ease;
+  }
+  button.ghost:hover { background: #1f1f24; color: #fff; }
+
+  .keys {
+    padding: 0 14px 7px;
+    color: #6f6f78;
+    font-size: 10px;
+    line-height: 1.5;
+  }
+  .keys div { white-space: nowrap; }
+  .keys kbd {
+    display: inline-block;
+    padding: 0 4px;
+    border-radius: 4px;
+    background: #1d1d22;
+    border: 1px solid var(--line);
+    color: #b9b9c0;
+    font: inherit;
+    font-size: 10px;
+    line-height: 1.6;
+  }
+  .keys .sep { color: #3a3a40; padding: 0 2px; }
+
+  .dimmed { opacity: .4; pointer-events: none; }
+</style>
+</head>
+<body>
+  <header>
+    <div class="logo">V</div>
+    <div class="titles">
+      <b>Video Color</b>
+      <small>цвет и эффекты для видео</small>
+    </div>
+    <label class="switch" title="Включить/выключить (Alt+0)">
+      <input id="enabled" type="checkbox">
+      <i></i>
+    </label>
+  </header>
+
+  <section>
+    <div class="site-row">
+      <span>Работает на: <b id="siteName">…</b></span>
+      <label class="switch small" title="Работать на этом сайте"><input id="siteEnabled" type="checkbox" checked><i></i></label>
+    </div>
+    <div class="label">Пресеты</div>
+    <div class="presets" id="presets"></div>
+  </section>
+
+  <section id="controls">
+    <div class="row">
+      <div class="top"><span class="name">Насыщенность</span><span class="val" id="saturate-val">120%</span></div>
+      <input id="saturate" type="range" min="1" max="1.6" step="0.01" value="1.2">
+    </div>
+    <div class="row">
+      <div class="top"><span class="name">Контраст</span><span class="val" id="contrast-val">108%</span></div>
+      <input id="contrast" type="range" min="0.9" max="1.2" step="0.01" value="1.08">
+    </div>
+    <div class="row">
+      <div class="top"><span class="name">Яркость</span><span class="val" id="brightness-val">102%</span></div>
+      <input id="brightness" type="range" min="0.9" max="1.2" step="0.01" value="1.02">
+    </div>
+  </section>
+
+  <section id="fx">
+    <div class="label">Эффекты</div>
+
+    <div class="fx-row">
+      <span>Кривая <small>тон</small></span>
+      <div class="seg" id="curveSeg">
+        <button type="button" data-v="off">выкл</button>
+        <button type="button" data-v="filmic">фильм</button>
+        <button type="button" data-v="hdr">HDR</button>
+      </div>
+    </div>
+    <div class="fx-row">
+      <span>Bloom <small>свечение светлого</small></span>
+      <label class="switch small"><input id="fxBloom" type="checkbox"><i></i></label>
+    </div>
+    <div class="fx-row">
+      <span>Дизеринг <small>убирает полосы</small></span>
+      <label class="switch small"><input id="fxDeband" type="checkbox"><i></i></label>
+    </div>
+    <div class="fx-row">
+      <span>Шарпен <small>резкость по контурам</small></span>
+      <label class="switch small"><input id="fxSharpen" type="checkbox"><i></i></label>
+    </div>
+
+    <div class="row" id="fx-strength-row">
+      <div class="top"><span class="name">Сила эффектов</span><span class="val" id="fxStrength-val">70%</span></div>
+      <input id="fxStrength" type="range" min="0.2" max="1" step="0.05" value="0.7">
+    </div>
+  </section>
+
+  <footer>
+    <button class="ghost" id="reset">Сбросить</button>
+    <button class="ghost" id="close">Закрыть</button>
+  </footer>
+
+  <div class="keys">
+    <div><kbd>Alt</kbd><span class="sep">+</span><kbd>↑</kbd><kbd>↓</kbd> насыщенность <span class="sep">·</span> <kbd>Alt</kbd><span class="sep">+</span><kbd>Shift</kbd><span class="sep">+</span><kbd>↑</kbd><kbd>↓</kbd> яркость</div>
+    <div><kbd>Alt</kbd><span class="sep">+</span><kbd>E</kbd> эффекты <span class="sep">·</span> <kbd>Alt</kbd><span class="sep">+</span><kbd>0</kbd> вкл / выкл</div>
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

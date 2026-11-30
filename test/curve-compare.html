@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<title>curve compare</title>
+<style>
+  body { margin: 0; background: #0a0a0c; color: #cfcfd6; font: 12px/1.4 monospace; }
+  h2 { margin: 0; padding: 5px 8px; font-size: 11.5px; color: #e6e6ec; font-weight: 600; }
+  .grid { display: grid; grid-template-columns: 640px 640px; gap: 8px; padding: 8px; }
+  canvas { display: block; width: 640px; height: 360px; }
+</style>
+</head>
+<body>
+<div class="grid" id="grid"></div>
+<script>
+(() => {
+  const W = 1280, H = 720;
+
+  const clamp01 = (v) => (v < 0 ? 0 : v > 1 ? 1 : v);
+
+  function toneTable(strength) {
+    const n = 9, out = [];
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1);
+      const s = x * x * (3 - 2 * x);
+      const y = x * (1 - 0.35 * strength) + s * (0.35 * strength);
+      const lifted = y + 0.045 * strength * (1 - y);
+      out.push(clamp01(lifted).toFixed(4));
+    }
+    return out.join(' ');
+  }
+
+  function hdrTable(strength) {
+    const n = 9, out = [];
+    for (let i = 0; i < n; i++) {
+      const x = i / (n - 1);
+      const sym = x < 0.5
+        ? 0.5 * Math.pow(x / 0.5, 1 + 0.18 * strength)
+        : 1 - 0.5 * Math.pow((1 - x) / 0.5, 1 - 0.10 * strength);
+      const t = clamp01((sym - 0.85) / 0.15);
+      const shoulder = 0.03 * strength * Math.sin(Math.PI * t);
+      out.push(clamp01(sym - shoulder).toFixed(4));
+    }
+    return out.join(' ');
+  }
+
+  function makeFrame() {
+    const c = document.createElement('canvas');
+    c.width = W; c.height = H;
+    const ctx = c.getContext('2d');
+    const steps = 16;
+    for (let y = 0; y < H; y++) {
+      const q = Math.round((y / H) * steps) / steps;
+      ctx.fillStyle = 'rgb(' + Math.round(16 + 90 * q) + ',' + Math.round(38 + 88 * q) + ',' + Math.round(92 + 92 * q) + ')';
+      ctx.fillRect(0, y, W, 1);
+    }
+    for (let y = 430; y < H; y++) {
+      const q = Math.round(((y - 430) / (H - 430)) * 7) / 7;
+      const v = Math.round(6 + 44 * q);
+      ctx.fillStyle = 'rgb(' + v + ',' + Math.round(v * 0.92) + ',' + Math.round(v * 0.86) + ')';
+      ctx.fillRect(0, y, W, 1);
+    }
+    // имитация «огня» — яркое пятно для проверки плеча
+    const g = ctx.createRadialGradient(980, 220, 10, 980, 220, 220);
+    g.addColorStop(0, 'rgba(255,236,200,1)');
+    g.addColorStop(0.35, 'rgba(255,150,60,.85)');
+    g.addColorStop(1, 'rgba(255,80,20,0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(980, 220, 220, 0, Math.PI * 2); ctx.fill();
+
+    ctx.fillStyle = '#f4f4f4';
+    ctx.fillRect(70, 170, 420, 6);
+    ctx.fillRect(70, 205, 320, 6);
+    ctx.font = 'bold 24px sans-serif';
+    ctx.fillStyle = '#fff';
+    ctx.fillText('Текстовый слой', 70, 320);
+    ctx.font = '13px sans-serif';
+    ctx.fillStyle = '#dcdcdc';
+    ctx.fillText('Проверка теней и светов', 70, 352);
+    return c;
+  }
+
+  const defs = [];
+  const add = (id, table) =>
+    defs.push('<filter id="' + id + '" color-interpolation-filters="sRGB">' +
+      '<feComponentTransfer>' +
+        '<feFuncR type="table" tableValues="' + table + '"/>' +
+        '<feFuncG type="table" tableValues="' + table + '"/>' +
+        '<feFuncB type="table" tableValues="' + table + '"/>' +
+      '</feComponentTransfer></filter>');
+
+  add('c_filmic_08', toneTable(0.8));
+  add('c_hdr_08', hdrTable(0.8));
+  add('c_hdr_10', hdrTable(1));
+
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('width', '0'); svg.setAttribute('height', '0');
+  svg.style.cssText = 'position:absolute;left:-9999px';
+  svg.innerHTML = '<defs>' + defs.join('') + '</defs>';
+  document.body.appendChild(svg);
+
+  const VARIANTS = [
+    ['1. без кривой', 'none'],
+    ['2. «фильм» 80 %', 'url(#c_filmic_08)'],
+    ['3. «HDR-вид» 80 %', 'url(#c_hdr_08)'],
+    ['4. «HDR-вид» 100 %', 'url(#c_hdr_10)']
+  ];
+
+  const img = new Image();
+  img.onload = () => {
+    const grid = document.getElementById('grid');
+    for (const [label, filter] of VARIANTS) {
+      const tile = document.createElement('div');
+      const h2 = document.createElement('h2');
+      h2.textContent = label;
+      const work = document.createElement('canvas');
+      work.width = W; work.height = H;
+      const wctx = work.getContext('2d');
+      wctx.filter = filter;
+      wctx.drawImage(img, 0, 0);
+      const view = document.createElement('canvas');
+      view.width = 640; view.height = 360;
+      view.getContext('2d').drawImage(work, 0, 0, 640, 360);
+      tile.appendChild(view);
+      tile.appendChild(h2);
+      grid.appendChild(tile);
+    }
+    window.__done = true;
+  };
+  img.src = makeFrame().toDataURL();
+})();
+</script>
+</body>
+</html>
